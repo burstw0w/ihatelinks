@@ -13,7 +13,6 @@
     "get-twitter-media": "^2.0.8",
     "instagram-url-direct": "^2.0.7",
     "node-fetch": "^3.3.2",
-    "puppeteer": "^21.10.0",
-    "tiktokdl": "^0.0.5"
+    "puppeteer": "^21.10.0"
   }
 }
