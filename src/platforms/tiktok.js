@@ -1,14 +1,11 @@
 const axios = require("axios");
-const { execFile } = require("node:child_process");
 const { mkdtemp, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
-const { promisify } = require("node:util");
 const { downloadVideo } = require("../utils/download");
 const { checkFileSize } = require("../utils/fileUtils");
-const { handleVideoCompression } = require("../utils/compression");
+const { createVideoFromPhoto, handleVideoCompression } = require("../utils/compression");
 
-const runFile = promisify(execFile);
 const tikwmOrigin = "https://www.tikwm.com";
 
 async function fetchTikWMPost(url) {
@@ -47,13 +44,7 @@ async function createPhotoVideo(post, directory, outputPath) {
     for (const source of audioSources) {
         try {
             await downloadVideo(mediaUrl(source), audioPath);
-            await runFile("ffmpeg", [
-                "-y", "-v", "error", "-loop", "1", "-i", photoPath,
-                "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0",
-                "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-                "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-shortest", "-movflags", "+faststart", outputPath,
-            ], { timeout: 120000 });
+            await createVideoFromPhoto(photoPath, audioPath, outputPath);
             return;
         } catch (error) {
             lastError = error;

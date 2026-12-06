@@ -1,12 +1,25 @@
 const fs = require("fs");
 const util = require("util");
-const exec = util.promisify(require("child_process").exec);
+const { exec, execFile } = require("node:child_process");
 const { deleteFileAsync } = require("./fileUtils");
+
+const runCommand = util.promisify(exec);
+const runFile = util.promisify(execFile);
+
+async function createVideoFromPhoto(photoPath, audioPath, outputPath) {
+    await runFile("ffmpeg", [
+        "-y", "-v", "error", "-loop", "1", "-i", photoPath,
+        "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0",
+        "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+        "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-shortest", "-movflags", "+faststart", outputPath,
+    ], { timeout: 120000 });
+}
 
 async function compressVideo(inputFilePath, outputFilePath) {
     try {
         console.log(`Compressing ${inputFilePath} to ${outputFilePath}`);
-        await exec(
+        await runCommand(
             `ffmpeg -i "${inputFilePath}" -c:v libx264 -preset veryfast -crf 32 -c:a aac -b:a 96k -vf "scale=iw*0.75:-1" "${outputFilePath}"`
         );
         console.log("Compression completed successfully");
@@ -70,5 +83,6 @@ async function handleVideoCompression(filePath, sizeLimit) {
 
 module.exports = {
     compressVideo,
+    createVideoFromPhoto,
     handleVideoCompression
 };
