@@ -8,6 +8,7 @@ const MAX_BUFFER = 50 * 1024 * 1024;
 
 const POST_ID_PATTERN = /instagram\.com\/(?:p|tv|reel|reels)\/([\w-]+)/;
 const REEL_PATTERN = /instagram\.com\/reels?\//;
+const POST_PATTERN = /instagram\.com\/(?:p|tv)\//;
 const STORY_ID_PATTERN = /\/stories\/[^/?]+\/(\d+)/;
 
 const GalleryDlMessage = Object.freeze({
@@ -59,6 +60,65 @@ async function runForFile(cmd, args, out) {
 function publicImageUrl(postUrl) {
     const m = postUrl.match(POST_ID_PATTERN);
     return m ? `https://www.instagram.com/p/${m[1]}/media/?size=l` : null;
+}
+
+function isSeparateDash(format) {
+    return String(format.format_id || "").startsWith("dash-");
+}
+
+function mediaUrlFromEntry(entry) {
+    const formats = (entry.formats || []).filter(format => format && format.url);
+    // video_versions are one mp4 with the audio inside. DASH lists the picture
+    // and the sound as two files, and the first video-only one is silent.
+    const progressive = formats.find(format => !isSeparateDash(format) && format.vcodec !== "none");
+    if (progressive) return progressive.url;
+
+    const muxed = formats.find(format =>
+        format.vcodec && format.vcodec !== "none" && format.acodec && format.acodec !== "none"
+    );
+    if (muxed) return muxed.url;
+
+    const video = formats.find(format => format.vcodec && format.vcodec !== "none");
+    if (video) return video.url;
+
+    const image = (entry.thumbnails || []).find(thumb => thumb && thumb.url);
+    if (image) return image.url;
+
+    return formats[0] ? formats[0].url : null;
+}
+
+async function ytdlpPostItems(url, cookies) {
+    const result = await run("yt-dlp", withCookies([
+        "-J",
+        "--ignore-no-formats-error",
+        "--no-download",
+        url,
+    ], cookies));
+
+    if (!result.stdout.trim()) {
+        console.error(result.stderr || "yt-dlp returned no post info");
+        return [];
+    }
+
+    let data;
+    try {
+        data = JSON.parse(result.stdout);
+    } catch (err) {
+        if (!(err instanceof SyntaxError)) throw err;
+        console.error(result.stderr || result.stdout.slice(0, 500));
+        return [];
+    }
+
+    const entries = (Array.isArray(data.entries) ? data.entries : [data]).filter(Boolean);
+    const items = [];
+    for (const entry of entries) {
+        const mediaUrl = mediaUrlFromEntry(entry);
+        if (!mediaUrl) continue;
+        items.push(urlItem(mediaUrl));
+    }
+
+    if (items.length === 0 && result.stderr) console.error(result.stderr);
+    return items;
 }
 
 async function ytdlpDownload(targetUrl, cookies) {
@@ -123,12 +183,17 @@ async function tryDownload(url, cookies) {
         return file ? [fileItem(file)] : [];
     }
 
+    if (POST_PATTERN.test(url)) {
+        return await ytdlpPostItems(url, cookies);
+    }
+
     const result = await run("gallery-dl", withCookies(["-j", url], cookies));
     let found = [];
 
     if (result.stdout.trim()) {
         try {
-            found = await collectGalleryEntries(url, JSON.parse(result.stdout), cookies);
+            const data = JSON.parse(result.stdout);
+            found = await collectGalleryEntries(url, data, cookies);
         } catch (err) {
             if (!(err instanceof SyntaxError)) throw err;
             console.error(result.stdout.slice(0, 500));

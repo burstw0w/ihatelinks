@@ -37,11 +37,6 @@ async function handleVideoCompression(filePath, sizeLimit) {
             return { shouldCompress: false, compressedFilePath: filePath };
         }
 
-        if (sizeLimit !== 10) {
-            console.log("Size limit is not 10MB, skipping compression");
-            return { shouldCompress: false, compressedFilePath: filePath };
-        }
-
         const stats = fs.statSync(filePath);
         const fileSizeInMB = stats.size / (1024 * 1024);
 

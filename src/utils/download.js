@@ -12,6 +12,9 @@ async function downloadFile(url, fileName) {
             method: "get",
             url,
             responseType: "stream",
+            headers: /instagram|fbcdn|cdninstagram/.test(url)
+                ? { Referer: "https://www.instagram.com/" }
+                : undefined,
         });
 
         const writer = fs.createWriteStream(fileName);
