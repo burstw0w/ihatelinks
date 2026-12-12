@@ -1,0 +1,56 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy = latest main, revert = previous deploy (or the commit below)"
+        type: choice
+        options: [deploy, revert]
+        default: deploy
+      ref:
+        description: "Optional commit SHA (revert only)"
+        required: false
+        default: ""
+
+# Never run two deploys at once
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Run on server
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.DEPLOY_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          SSH_PORT: ${{ secrets.DEPLOY_PORT }}
+          ACTION: ${{ github.event.inputs.action || 'deploy' }}
+          REF: ${{ github.event.inputs.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$ACTION" =~ ^(deploy|revert)$ ]] || { echo "bad action"; exit 1; }
+          [[ -z "$REF" || "$REF" =~ ^[0-9a-f]{7,40}$ ]] || { echo "bad ref"; exit 1; }
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
+          
+          ssh -q -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o LogLevel=ERROR \
+            "$SSH_USER@$SSH_HOST" "$ACTION $REF"
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/id_deploy
