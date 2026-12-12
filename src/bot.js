@@ -10,6 +10,10 @@ function createBot() {
             IntentsBitField.Flags.GuildMessages,
             IntentsBitField.Flags.MessageContent,
         ],
+        allowedMentions: {
+            parse: [],
+            repliedUser: false,
+        },
     });
 
     client.on("ready", (c) => {

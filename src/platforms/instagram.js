@@ -12,7 +12,7 @@ async function handleInstagram(msg, url, author, velicina, match) {
     console.log("Processing Instagram URL:", url);
     
     const items = await fetchInstagramMedia(url, config.instagram.sessionId);
-    
+
     if (items.length === 0) {
         console.error("No media found");
         return null;

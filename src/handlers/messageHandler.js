@@ -15,13 +15,13 @@ async function getServerUploadLimit(client, guildId) {
     switch (tier) {
         case 0:
         case 1:
-            return 10;
+            return 20;
         case 2:
             return 50;
         case 3:
             return 100;
         default:
-            return 8;
+            return 20;
     }
 }
 
