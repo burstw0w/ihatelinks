@@ -39,6 +39,7 @@ jobs:
           REF: ${{ github.event.inputs.ref }}
         run: |
           set -euo pipefail
+          # Validate inputs so nothing odd gets sent to the server
           [[ "$ACTION" =~ ^(deploy|revert)$ ]] || { echo "bad action"; exit 1; }
           [[ -z "$REF" || "$REF" =~ ^[0-9a-f]{7,40}$ ]] || { echo "bad ref"; exit 1; }
 
@@ -46,8 +47,10 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
-          
-          ssh -q -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" \
+
+          # The server's authorized_keys forces this key to run the deploy
+          # script only; the command below is just the argument it receives.
+          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" \
             -o BatchMode=yes -o StrictHostKeyChecking=yes -o LogLevel=ERROR \
             "$SSH_USER@$SSH_HOST" "$ACTION $REF"
 
