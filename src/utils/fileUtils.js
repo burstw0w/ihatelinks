@@ -22,7 +22,7 @@ function deleteFileAsync(filePath) {
     });
 }
 
-function checkFileSize(filePath, sizeInMB) {
+function isUnderSizeLimit(filePath, sizeInMB) {
     try {
         const stats = fs.statSync(filePath);
         const fileSizeInBytes = stats.size;
@@ -30,19 +30,19 @@ function checkFileSize(filePath, sizeInMB) {
 
         if (fileSizeInMB < sizeInMB) {
             console.log(`File is under ${sizeInMB}MB. OK`);
-            return 1;
+            return true;
         } else {
             console.log(`File is ${sizeInMB}MB or larger.`);
-            return 0;
+            return false;
         }
     } catch (error) {
         console.error("Error getting file size:", error);
-        return null;
+        return false;
     }
 }
 
 module.exports = {
     generateRandomString,
     deleteFileAsync,
-    checkFileSize
+    isUnderSizeLimit
 };

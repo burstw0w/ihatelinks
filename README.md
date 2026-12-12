@@ -50,8 +50,6 @@ module.exports = {
         sessionId: "YOUR_INSTAGRAM_SESSION_ID"
     },
     paths: {
-        pythonScript: "./scripts/insta.py",
-        pythonBinary: "python3",
         chromium: "/usr/bin/chromium-browser"
     }
 };
@@ -84,6 +82,7 @@ src/
 │   └── messageHandler.js
 ├── platforms/
 │   ├── instagram.js
+│   ├── instagramDl.js
 │   ├── tiktok.js
 │   ├── twitter.js
 │   ├── reddit.js
@@ -92,6 +91,4 @@ src/
 │   ├── download.js
 │   ├── fileUtils.js
 │   └── compression.js
-└── scripts/
-    └── insta.py
 ```

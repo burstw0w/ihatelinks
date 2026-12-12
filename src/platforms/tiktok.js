@@ -2,9 +2,9 @@ const axios = require("axios");
 const { mkdtemp, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
-const { downloadVideo } = require("../utils/download");
-const { checkFileSize } = require("../utils/fileUtils");
-const { createVideoFromPhoto, handleVideoCompression } = require("../utils/compression");
+const { downloadFile } = require("../utils/download");
+const { createVideoFromPhoto } = require("../utils/compression");
+const { sendVideo } = require("../utils/sendMedia");
 
 const tikwmOrigin = "https://www.tikwm.com";
 
@@ -36,14 +36,14 @@ function mediaUrl(path) {
 async function createPhotoVideo(post, directory, outputPath) {
     const photoPath = join(directory, "photo");
     const audioPath = join(directory, "soundtrack");
-    await downloadVideo(mediaUrl(post.images[0]), photoPath);
+    await downloadFile(mediaUrl(post.images[0]), photoPath);
 
     // For some photo posts, the playback URL contains the soundtrack.
     const audioSources = new Set([post.play, post.music].filter(Boolean));
     let lastError;
     for (const source of audioSources) {
         try {
-            await downloadVideo(mediaUrl(source), audioPath);
+            await downloadFile(mediaUrl(source), audioPath);
             await createVideoFromPhoto(photoPath, audioPath, outputPath);
             return;
         } catch (error) {
@@ -58,7 +58,6 @@ async function handleTikTok(msg, url, author, velicina) {
     console.log("Processing TikTok URL:", url);
 
     let directory;
-    let compressionMsg;
     try {
         const post = await fetchTikWMPost(url);
         const imageCount = Array.isArray(post.images) ? post.images.length : 0;
@@ -76,30 +75,13 @@ async function handleTikTok(msg, url, author, velicina) {
             if (!post.play) {
                 throw new Error("No video URL found in TikWM response");
             }
-            await downloadVideo(mediaUrl(post.play), fname);
+            await downloadFile(mediaUrl(post.play), fname);
         }
 
-        let attachment = fname;
-        let content = `<@${author}> качи: <${url}>`;
-        if (checkFileSize(fname, velicina) === 0) {
-            compressionMsg = await msg.reply({ content: "Превелик фајл, ајд да пробам да компресујем" });
-            const { shouldCompress, compressedFilePath } = await handleVideoCompression(fname, velicina);
-            if (!shouldCompress || checkFileSize(compressedFilePath, velicina) !== 1) {
-                await msg.reply({ content: "Фајл је превелик за слање." });
-                return;
-            }
-            attachment = compressedFilePath;
-            content = `<@${author}> качи <${url}> (компресовано)`;
-        }
-
-        await msg.channel.send({ content, files: [attachment] });
-        await msg.delete();
+        await sendVideo(msg, url, author, velicina, fname, [directory]);
     } catch (error) {
         console.error("Error processing TikTok:", error.message);
     } finally {
-        if (compressionMsg) {
-            await compressionMsg.delete().catch(error => console.error("Error deleting compression message:", error));
-        }
         if (directory) {
             await rm(directory, { recursive: true, force: true })
                 .catch(error => console.error("Error removing temporary TikTok files:", error));

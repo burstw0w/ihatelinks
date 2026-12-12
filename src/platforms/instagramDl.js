@@ -1,0 +1,164 @@
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFile } = require("node:child_process");
+
+const PLACEHOLDER = "INSERT_INSTAGRAM_SESSION_ID";
+const MAX_BUFFER = 50 * 1024 * 1024;
+
+const POST_ID_PATTERN = /instagram\.com\/(?:p|tv|reel|reels)\/([\w-]+)/;
+const REEL_PATTERN = /instagram\.com\/reels?\//;
+const STORY_ID_PATTERN = /\/stories\/[^/?]+\/(\d+)/;
+
+const GalleryDlMessage = Object.freeze({
+    ERROR: -1,
+    URL: 3,
+});
+
+function run(cmd, args) {
+    return new Promise(resolve => {
+        execFile(cmd, args, { maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
+            const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+            if (error && !stderr) stderr = error.message;
+            resolve({ code, stdout: stdout || "", stderr: stderr || "" });
+        });
+    });
+}
+
+const urlItem = value => ({ type: "url", value });
+const fileItem = value => ({ type: "file", value });
+
+function hasValidSession(sessionId) {
+    return Boolean(sessionId) && !sessionId.includes(PLACEHOLDER) && sessionId.length > 20;
+}
+
+function makeCookiesFile(sessionId) {
+    const file = path.join(makeTmpDir("insta_cookies_"), "cookies.txt");
+    fs.writeFileSync(file,
+        "# Netscape HTTP Cookie File\n" +
+        `.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\t${sessionId}\n`);
+    return file;
+}
+
+function withCookies(args, cookies) {
+    return cookies ? ["--cookies", cookies, ...args] : args;
+}
+
+function makeTmpDir(prefix = "insta_") {
+    return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+async function runForFile(cmd, args, out) {
+    const dl = await run(cmd, args);
+    if (dl.code === 0 && fs.existsSync(out)) return out;
+    console.error(dl.stderr || dl.stdout);
+    fs.rmSync(path.dirname(out), { recursive: true, force: true });
+    return null;
+}
+
+function publicImageUrl(postUrl) {
+    const m = postUrl.match(POST_ID_PATTERN);
+    return m ? `https://www.instagram.com/p/${m[1]}/media/?size=l` : null;
+}
+
+async function ytdlpDownload(targetUrl, cookies) {
+    const out = path.join(makeTmpDir(), "video.mp4");
+    return runForFile("yt-dlp", withCookies(["--merge-output-format", "mp4", "-o", out, targetUrl], cookies), out);
+}
+
+async function downloadStoryWithMusic(metadata, cookies) {
+    const username = metadata.username || "";
+    const mediaId = metadata.media_id || "";
+    if (!username || !mediaId) return null;
+
+    const storyUrl = `https://www.instagram.com/stories/${username}/${mediaId}/`;
+    const tmpDir = makeTmpDir();
+    const out = path.join(tmpDir, `${mediaId}.mp4`);
+    return runForFile("gallery-dl", withCookies(["-D", tmpDir, "--filename", "{media_id}.mp4", storyUrl], cookies), out);
+}
+
+async function collectGalleryEntries(url, data, cookies) {
+    const results = [];
+    const storyMatch = url.match(STORY_ID_PATTERN);
+    const storyId = storyMatch ? storyMatch[1] : null;
+
+    for (const entry of data) {
+        if (!Array.isArray(entry) || entry.length === 0) continue;
+        if (entry[0] === GalleryDlMessage.ERROR) {
+            console.error(JSON.stringify(entry.length > 1 ? entry[1] : entry));
+            continue;
+        }
+        if (entry[0] !== GalleryDlMessage.URL) continue;
+
+        const mediaUrl = entry[1];
+        const metadata = entry[2] || {};
+
+        if (storyId && String(metadata.media_id ?? "") !== storyId) continue;
+
+        if (!mediaUrl.startsWith("ytdl:")) {
+            results.push(urlItem(mediaUrl));
+            continue;
+        }
+
+        const isStory = metadata.subcategory === "stories";
+        const hasMusic = Boolean(metadata.audio_artist);
+        const directUrl = metadata.video_url;
+
+        if (isStory && directUrl && !hasMusic) {
+            results.push(urlItem(directUrl));
+            continue;
+        }
+
+        const file = isStory && hasMusic
+            ? await downloadStoryWithMusic(metadata, cookies)
+            : await ytdlpDownload(metadata.post_url || mediaUrl.slice(5), cookies);
+        if (file) results.push(fileItem(file));
+    }
+    return results;
+}
+
+async function tryDownload(url, cookies) {
+    if (REEL_PATTERN.test(url)) {
+        const file = await ytdlpDownload(url, cookies);
+        return file ? [fileItem(file)] : [];
+    }
+
+    const result = await run("gallery-dl", withCookies(["-j", url], cookies));
+    let found = [];
+
+    if (result.stdout.trim()) {
+        try {
+            found = await collectGalleryEntries(url, JSON.parse(result.stdout), cookies);
+        } catch (err) {
+            if (!(err instanceof SyntaxError)) throw err;
+            console.error(result.stdout.slice(0, 500));
+        }
+    }
+
+    if (result.code !== 0 && result.stderr) console.error(result.stderr);
+    return found;
+}
+
+async function fetchInstagramMedia(url, sessionId) {
+    let cookiesFile = null;
+    try {
+        let found = await tryDownload(url, null);
+
+        if (found.length === 0 && hasValidSession(sessionId)) {
+            console.error("Bez tokena nije uspelo, pokusavam sa IG sessionid");
+            cookiesFile = makeCookiesFile(sessionId);
+            found = await tryDownload(url, cookiesFile);
+        }
+
+        if (found.length === 0) {
+            const fallback = publicImageUrl(url);
+            if (fallback) found = [urlItem(fallback)];
+        }
+
+        return found;
+    } finally {
+        if (cookiesFile) fs.rmSync(path.dirname(cookiesFile), { recursive: true, force: true });
+    }
+}
+
+module.exports = { fetchInstagramMedia };
