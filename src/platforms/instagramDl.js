@@ -66,6 +66,22 @@ function isSeparateDash(format) {
     return String(format.format_id || "").startsWith("dash-");
 }
 
+function imageRank(url) {
+    const stp = (String(url).match(/[?&]stp=([^&]+)/) || [])[1] || "";
+    if (/^c\d/.test(stp)) return 0;
+    if (/_[sp]\d+x\d+/.test(stp)) return 1;
+    return 2;
+}
+
+function bestImageUrl(entry) {
+    const urls = [];
+    if (entry.thumbnail) urls.push(entry.thumbnail);
+    for (const thumb of entry.thumbnails || []) {
+        if (thumb && thumb.url) urls.push(thumb.url);
+    }
+    return urls.sort((a, b) => imageRank(b) - imageRank(a))[0] || null;
+}
+
 function mediaUrlFromEntry(entry) {
     const formats = (entry.formats || []).filter(format => format && format.url);
     // video_versions are one mp4 with the audio inside. DASH lists the picture
@@ -81,10 +97,7 @@ function mediaUrlFromEntry(entry) {
     const video = formats.find(format => format.vcodec && format.vcodec !== "none");
     if (video) return video.url;
 
-    const image = (entry.thumbnails || []).find(thumb => thumb && thumb.url);
-    if (image) return image.url;
-
-    return formats[0] ? formats[0].url : null;
+    return bestImageUrl(entry) || (formats[0] ? formats[0].url : null);
 }
 
 async function ytdlpPostItems(url, cookies) {
