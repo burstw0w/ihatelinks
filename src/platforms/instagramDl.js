@@ -10,6 +10,7 @@ const POST_ID_PATTERN = /instagram\.com\/(?:p|tv|reel|reels)\/([\w-]+)/;
 const REEL_PATTERN = /instagram\.com\/reels?\//;
 const POST_PATTERN = /instagram\.com\/(?:p|tv)\//;
 const STORY_ID_PATTERN = /\/stories\/[^/?]+\/(\d+)/;
+const SHARE_PATTERN = /instagram\.com\/share\//;
 
 const GalleryDlMessage = Object.freeze({
     ERROR: -1,
@@ -217,8 +218,27 @@ async function tryDownload(url, cookies) {
     return found;
 }
 
+// /share/ links are a redirect to the real /reel/ or /p/ URL. gallery-dl
+// decodes them to the wrong media id, so follow the redirect first.
+async function resolveShareUrl(url) {
+    if (!SHARE_PATTERN.test(url)) return url;
+    try {
+        const res = await fetch(url, {
+            method: "HEAD",
+            redirect: "manual",
+            headers: { "User-Agent": "Mozilla/5.0" },
+        });
+        const location = res.headers.get("location");
+        if (location) return new URL(location, url).href;
+    } catch (err) {
+        console.error("Ne mogu da otvorim share link:", err.message);
+    }
+    return url;
+}
+
 async function fetchInstagramMedia(url, sessionId) {
     let cookiesFile = null;
+    url = await resolveShareUrl(url);
     try {
         let found = await tryDownload(url, null);
 
