@@ -2,7 +2,6 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { searchSongs, searchAlbums, getAlbumSongs, downloadSong, pickBitrate, BITRATES } = require("../platforms/saavn");
-const { getServerUploadLimit } = require("../utils/uploadLimit");
 const { cleanup } = require("../utils/sendMedia");
 
 const NUMBER_EMOJIS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
@@ -131,7 +130,7 @@ async function downloadAndPost(msg, status, dir, title, songs, limitMB) {
     return { posted, skipped };
 }
 
-async function handleMusicMention(msg, client) {
+async function handleMusicMention(msg, client, limitMB) {
     const { type, query } = parseRequest(msg, client);
     if (!query) {
         await msg.reply({ content: "Шта да тражим? Нпр. `@бот album saturation` или `@бот song kesariya`" });
@@ -148,7 +147,6 @@ async function handleMusicMention(msg, client) {
     const { listMsg, choice } = await askForPick(msg, type, results);
     if (!choice) return;
 
-    const limitMB = await getServerUploadLimit(client, msg.guildId);
     const title = `**${choice.title}** — ${choice.artist}`;
     await listMsg.edit({ content: `Скидам ${title}…` }).catch(() => {});
 
