@@ -4,10 +4,11 @@ const { handleTwitter } = require("../platforms/twitter");
 const { handleReddit } = require("../platforms/reddit");
 const { handlePinterest } = require("../platforms/pinterest");
 const { handleYoutube } = require("../platforms/youtube");
+const { handleYoutubeAudio, wantsAudio } = require("../platforms/youtubeAudio");
 const { handleMusicMention, isDirectMention } = require("./musicHandler");
 
 //const URL_PATTERN = /\bhttps?:\/\/(www\.)?(instagram\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|twitter\.com|x\.com|reddit\.com|pinterest\.com|douyin\.com)\S+/gi;
-const URL_PATTERN = /\bhttps?:\/\/(www\.)?(instagram\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|twitter\.com|x\.com|reddit\.com|pinterest\.com|douyin\.com|youtube\.com\/shorts)\S+/gi;
+const URL_PATTERN = /\bhttps?:\/\/(www\.)?(instagram\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|twitter\.com|x\.com|reddit\.com|pinterest\.com|douyin\.com|(?:m\.|music\.)?youtube\.com|youtu\.be)\S+/gi;
 
 async function getServerUploadLimit(client, guildId) {
     const guild = await client.guilds.fetch(guildId);
@@ -75,6 +76,8 @@ async function handleMessage(msg, client) {
             await handleReddit(msg, url, author, velicina);
         } else if (url.includes("pinterest.com")) {
             await handlePinterest(msg, url, author, velicina);
+        } else if ((url.includes("youtube.com") || url.includes("youtu.be")) && wantsAudio(msg.content, url)) {
+            await handleYoutubeAudio(msg, url, author, velicina);
         }
     } catch (error) {
         console.error("Error handling message:", error);
