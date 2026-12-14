@@ -4,26 +4,11 @@ const { handleTwitter } = require("../platforms/twitter");
 const { handleReddit } = require("../platforms/reddit");
 const { handlePinterest } = require("../platforms/pinterest");
 const { handleYoutube } = require("../platforms/youtube");
+const { handleMusicMention, isDirectMention } = require("./musicHandler");
+const { getServerUploadLimit } = require("../utils/uploadLimit");
 
 //const URL_PATTERN = /\bhttps?:\/\/(www\.)?(instagram\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|twitter\.com|x\.com|reddit\.com|pinterest\.com|douyin\.com)\S+/gi;
 const URL_PATTERN = /\bhttps?:\/\/(www\.)?(instagram\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|twitter\.com|x\.com|reddit\.com|pinterest\.com|douyin\.com|youtube\.com\/shorts)\S+/gi;
-
-async function getServerUploadLimit(client, guildId) {
-    const guild = await client.guilds.fetch(guildId);
-    const tier = guild.premiumTier;
-
-    switch (tier) {
-        case 0:
-        case 1:
-            return 20;
-        case 2:
-            return 50;
-        case 3:
-            return 100;
-        default:
-            return 20;
-    }
-}
 
 function parseMediaIndex(content) {
     const match = content.match(/(?:^|\s)\b([1-9]\d?|sve|all)\b/i);
@@ -35,6 +20,15 @@ function parseMediaIndex(content) {
 
 async function handleMessage(msg, client) {
     if (msg.author.bot) {
+        return;
+    }
+
+    if (msg.guildId && isDirectMention(msg, client)) {
+        try {
+            await handleMusicMention(msg, client);
+        } catch (error) {
+            console.error("Error handling music mention:", error);
+        }
         return;
     }
 
