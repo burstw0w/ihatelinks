@@ -1,27 +1,20 @@
 const fs = require("fs");
 const path = require("path");
 const { execFile } = require("node:child_process");
-const CryptoJS = require("crypto-js");
 
-const API = "https://www.jiosaavn.com/api.php";
-const DES_KEY = CryptoJS.enc.Utf8.parse("38346591");
+const API = "https://saavn-home.8man.in/api";
 const HEADERS = { "User-Agent": "Mozilla/5.0" };
 const BITRATES = ["320", "160", "96"];
 
-async function api(call, params) {
-    const url = new URL(API);
-    url.search = new URLSearchParams({
-        __call: call,
-        _format: "json",
-        _marker: "0",
-        api_version: "4",
-        ctx: "web6dot0",
-        ...params,
-    }).toString();
+async function api(endpoint, params) {
+    const url = new URL(API + endpoint);
+    url.search = new URLSearchParams(params).toString();
 
     const res = await fetch(url, { headers: HEADERS });
-    if (!res.ok) throw new Error(`JioSaavn ${call}: HTTP ${res.status}`);
-    return res.json();
+    if (!res.ok) throw new Error(`Saavn API ${endpoint}: HTTP ${res.status}`);
+    const body = await res.json();
+    if (!body.success) throw new Error(`Saavn API ${endpoint}: ${body.message || "failed"}`);
+    return body.data;
 }
 
 function decodeEntities(text) {
@@ -33,59 +26,62 @@ function decodeEntities(text) {
         .replace(/&amp;/g, "&");
 }
 
-function primaryArtists(song) {
-    const artists = song.more_info?.artistMap?.primary_artists || [];
-    const names = artists.map(a => decodeEntities(a.name)).filter(Boolean);
-    return names.length ? names.join(", ") : decodeEntities(song.more_info?.music || "Unknown Artist");
+function artistNames(raw) {
+    const names = (raw.artists?.primary || []).map(a => decodeEntities(a.name)).filter(Boolean);
+    return names.join(", ");
 }
 
-function toSong(raw) {
-    const info = raw.more_info || {};
+function largestImage(raw) {
+    const images = raw.image || [];
+    return images.length ? images[images.length - 1].url : "";
+}
+
+function toSong(raw, trackNumber = 0) {
+    const urls = {};
+    for (const d of raw.downloadUrl || []) {
+        if (d.url) urls[String(d.quality).replace("kbps", "")] = d.url;
+    }
     return {
         id: raw.id,
-        title: decodeEntities(raw.title),
-        artist: primaryArtists(raw),
-        album: decodeEntities(info.album),
-        year: raw.year || "",
-        duration: Number(info.duration) || 0,
-        trackNumber: 0,
-        image: (raw.image || "").replace(/\d+x\d+/, "500x500"),
-        encryptedUrl: info.encrypted_media_url,
-        has320: info["320kbps"] === "true" || info["320kbps"] === true,
+        title: decodeEntities(raw.name),
+        artist: artistNames(raw) || "Unknown Artist",
+        album: decodeEntities(raw.album?.name),
+        year: raw.year ? String(raw.year) : "",
+        duration: Number(raw.duration) || 0,
+        trackNumber,
+        image: largestImage(raw),
+        urls,
     };
 }
 
 function toAlbum(raw) {
     return {
         id: raw.id,
-        title: decodeEntities(raw.title),
-        artist: decodeEntities(raw.subtitle) || "Various Artists",
-        year: raw.year || "",
-        songCount: Number(raw.more_info?.song_count) || 0,
-        url: raw.perma_url,
+        title: decodeEntities(raw.name),
+        artist: artistNames(raw) || "Various Artists",
+        year: raw.year ? String(raw.year) : "",
+        songCount: Number(raw.songCount) || 0,
+        url: raw.url,
     };
 }
 
+function availableBitrates(song) {
+    return BITRATES.filter(b => song.urls[b]);
+}
+
 async function searchSongs(query, limit = 5) {
-    const data = await api("search.getResults", { q: query, p: "1", n: String(limit) });
-    return (data.results || []).filter(r => r.more_info?.encrypted_media_url).map(toSong);
+    const data = await api("/search/songs", { query, limit: String(limit) });
+    return (data.results || []).map(r => toSong(r)).filter(s => availableBitrates(s).length > 0);
 }
 
 async function searchAlbums(query, limit = 5) {
-    const data = await api("search.getAlbumResults", { q: query, p: "1", n: String(limit) });
+    const data = await api("/search/albums", { query, limit: String(limit) });
     return (data.results || []).map(toAlbum);
 }
 
 async function getAlbumSongs(albumId) {
-    const data = await api("content.getAlbumDetails", { albumid: albumId });
-    return (data.list || [])
-        .filter(r => r.more_info?.encrypted_media_url)
-        .map((raw, i) => ({ ...toSong(raw), trackNumber: i + 1 }));
-}
-
-function mediaUrl(song, bitrate) {
-    const decrypted = CryptoJS.DES.decrypt(song.encryptedUrl, DES_KEY, { mode: CryptoJS.mode.ECB }).toString(CryptoJS.enc.Utf8);
-    return decrypted.replace(/_\d+\.mp4(\?.*)?$/, `_${bitrate}.mp4`);
+    const data = await api("/albums", { id: albumId });
+    return (data.songs || []).map((raw, i) => toSong(raw, i + 1)).filter(s => availableBitrates(s).length > 0);
 }
 
 async function fetchToFile(url, file) {
@@ -113,9 +109,10 @@ function estimatedMB(song, bitrate) {
     return (song.duration * Number(bitrate)) / 8 / 1024 + 0.3;
 }
 
-function pickBitrate(song, maxMB) {
-    const allowed = song.has320 ? BITRATES : BITRATES.slice(1);
-    return allowed.find(b => !song.duration || estimatedMB(song, b) < maxMB) || allowed[allowed.length - 1];
+function bitratesToTry(song, maxMB) {
+    const allowed = availableBitrates(song);
+    const first = allowed.findIndex(b => !song.duration || estimatedMB(song, b) < maxMB);
+    return first === -1 ? allowed.slice(-1) : allowed.slice(first);
 }
 
 async function downloadSong(song, dir, bitrate) {
@@ -124,7 +121,7 @@ async function downloadSong(song, dir, bitrate) {
     const cover = path.join(dir, `${song.id}.jpg`);
     const out = path.join(dir, `${base}.m4a`);
 
-    await fetchToFile(mediaUrl(song, bitrate), raw);
+    await fetchToFile(song.urls[bitrate], raw);
 
     let hasCover = false;
     if (song.image) {
@@ -143,7 +140,6 @@ async function downloadSong(song, dir, bitrate) {
         const inputs = hasCover ? ["-i", raw, "-i", cover, "-map", "0:a", "-map", "1", "-disposition:v", "attached_pic"] : ["-i", raw, "-map", "0:a"];
         await ffmpeg([...inputs, "-c", "copy", ...meta, out]);
     } catch (err) {
-        // Tagging is a nice extra: if ffmpeg fails, send the file untagged.
         console.error("ffmpeg tagging failed:", err.message);
         await fs.promises.rename(raw, out);
     }
@@ -158,6 +154,5 @@ module.exports = {
     searchAlbums,
     getAlbumSongs,
     downloadSong,
-    pickBitrate,
-    BITRATES,
+    bitratesToTry,
 };

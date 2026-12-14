@@ -1,7 +1,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { searchSongs, searchAlbums, getAlbumSongs, downloadSong, pickBitrate, BITRATES } = require("../platforms/saavn");
+const { searchSongs, searchAlbums, getAlbumSongs, downloadSong, bitratesToTry } = require("../platforms/saavn");
 const { cleanup } = require("../utils/sendMedia");
 
 const NUMBER_EMOJIS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
@@ -77,8 +77,7 @@ async function fileSizeMB(file) {
 }
 
 async function downloadFitting(song, dir, limitMB) {
-    const first = pickBitrate(song, limitMB);
-    for (const bitrate of BITRATES.slice(BITRATES.indexOf(first))) {
+    for (const bitrate of bitratesToTry(song, limitMB)) {
         const file = await downloadSong(song, dir, bitrate);
         const sizeMB = await fileSizeMB(file);
         if (sizeMB < limitMB) return { file, sizeMB };
